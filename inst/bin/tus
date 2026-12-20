@@ -1,0 +1,5 @@
+#!/usr/bin/env Rscript
+# Command-line interface for the timeusesurveyindia package.
+# To put it on your PATH, run in R: timeusesurveyindia::tus_install_cli("~/.local/bin")
+
+quit(save = "no", status = timeusesurveyindia::tus_cli())

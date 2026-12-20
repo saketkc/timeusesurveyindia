@@ -1,0 +1,143 @@
+url: https://timeusesurveyindia.saketlab.org
+
+development:
+  mode: auto
+
+template:
+  bootstrap: 5
+  light-switch: true
+  preset: default
+  bslib:
+    primary: "#1476DC"
+    secondary: "#6b7689"
+    body-bg: "#f8f7f9"
+    body-color: "#171923"
+    border-color: "#dcdae0"
+    border-radius: "6px"
+    font-size-base: "1rem"
+    headings-font-weight: "700"
+    base_font: {google: "Albert Sans"}
+    heading_font: {google: "Albert Sans"}
+    code_font: {google: "JetBrains Mono"}
+  includes:
+    in_header: |
+      <script>
+        (function(){
+          var stored = localStorage.getItem('bs-color-scheme');
+          if (!stored) {
+            stored = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+          document.documentElement.setAttribute('data-bs-theme', stored);
+        })();
+      </script>
+      <meta name="keywords" content="Time Use Survey, TUS, India, MoSPI, NSO, unpaid work, unpaid care, time diary, ICATUS 2016, microdata, R package, DuckDB, Parquet">
+      <meta name="author" content="Saket Choudhary">
+      <meta name="robots" content="index, follow">
+      <meta name="googlebot" content="index, follow">
+      <!-- Google tag (gtag.js) -->
+      <script async src="https://www.googletagmanager.com/gtag/js?id=G-FGMST217MF"></script>
+      <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+        gtag('js', new Date());
+        gtag('config', 'G-FGMST217MF');
+      </script>
+      <meta property="og:type" content="website">
+      <meta property="og:site_name" content="timeusesurveyindia">
+      <meta property="og:locale" content="en_US">
+      <meta name="twitter:card" content="summary">
+      <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "timeusesurveyindia",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Windows, macOS, Linux",
+        "license": "https://opensource.org/licenses/MIT",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "description": "R package for the unit-level data of India's Time Use Surveys (1998 pilot, 2019 and 2024): downloads and harmonizes the activity diaries, and calculates weighted time spent and participation by activity, sex, sector, state and district with DuckDB and Parquet.",
+        "author": {
+          "@type": "Person",
+          "name": "Saket Choudhary",
+          "email": "mailto:saketc@iitb.ac.in",
+          "url": "https://saketlab.org",
+          "sameAs": "https://orcid.org/0000-0001-5202-7633"
+        },
+        "url": "https://timeusesurveyindia.saketlab.org",
+        "downloadUrl": "https://github.com/saketkc/timeusesurveyindia",
+        "codeRepository": "https://github.com/saketkc/timeusesurveyindia",
+        "softwareVersion": "0.1.0",
+        "programmingLanguage": "R"
+      }
+      </script>
+
+home:
+  title: "timeusesurveyindia - India's Time Use Surveys in R"
+  description: >
+    R package for the unit-level data of India's Time Use Surveys (1998 pilot,
+    2019 and 2024): download, harmonize and query the activity diaries, with
+    weighted estimates of time spent and participation.
+
+  links:
+  - text: Get the data (MoSPI)
+    href: https://microdata.gov.in
+  - text: "bharatverse: all the surveys"
+    href: https://bharatverse.saketlab.org
+
+navbar:
+  structure:
+    left:  [reference, articles, news]
+    right: [search, github, lightswitch]
+
+  components:
+    reference:
+      text: Reference
+      href: reference/index.html
+
+    articles:
+      text: Articles
+      menu:
+      - text: How India spends its time
+        href: articles/how-india-spends-its-time.html
+
+    news:
+      text: Changelog
+      href: news/index.html
+
+    github:
+      icon: fab fa-github fa-lg
+      href: https://github.com/saketkc/timeusesurveyindia
+      aria-label: GitHub
+
+articles:
+- title: Articles
+  contents:
+  - articles/how-india-spends-its-time
+
+reference:
+- title: "Download and build"
+  contents: [tus_rounds, tus_download, tus_build, tus_harmonize, tus_status]
+- title: "Command line and catalogue"
+  contents: [tus_indicators, tus_cli, tus_install_cli, tus_cli_path]
+- title: "Connect"
+  contents: [tus_connect, tus_disconnect, tus_tables, tus_example_dir]
+- title: "Estimates"
+  contents: [tus_time_spent, tus_participation, tus_unpaid_work]
+- title: "Codes and geography"
+  contents: [tus_activity_codes, tus_person_codes, tus_districts, TUS_STATE_CODES, tus_boundaries]
+
+authors:
+  Saket Choudhary:
+    href: https://github.com/saketkc
+
+footer:
+  structure:
+    left: developed_by
+    right: built_with
+  components:
+    developed_by: "Developed by [Saket Choudhary](https://saketlab.org)"
+    built_with: "Built with [pkgdown](https://pkgdown.r-lib.org/)"

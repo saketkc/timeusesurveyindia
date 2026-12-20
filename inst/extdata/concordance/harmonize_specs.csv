@@ -1,0 +1,103 @@
+round,table,column,expr
+TUS-1998,person,.from,"(SELECT DISTINCT ON (Key_Membno) * FROM tus1998_person ORDER BY Key_Membno) p LEFT JOIN tus1998_household h ON h.Hhold_key = p.Key_hhold"
+TUS-1998,person,state,"CASE p.State WHEN '1' THEN '06' WHEN '2' THEN '23' WHEN '3' THEN '24' WHEN '4' THEN '21' WHEN '5' THEN '33' WHEN '6' THEN '17' END"
+TUS-1998,person,district,p.District
+TUS-1998,person,sector,"CASE p.sector WHEN '1' THEN 'rural' WHEN '2' THEN 'urban' END"
+TUS-1998,person,hhid,p.Key_hhold
+TUS-1998,person,person_id,p.memb_no
+TUS-1998,person,sex,"CASE p.B2_c4 WHEN '1' THEN 'male' WHEN '2' THEN 'female' END"
+TUS-1998,person,age,TRY_CAST(p.B2_c5 AS INTEGER)
+TUS-1998,person,marital_status,p.B2_c6
+TUS-1998,person,education,p.B2_c8
+TUS-1998,person,activity_status,p.B2_c9
+TUS-1998,person,religion,h.B1_q4
+TUS-1998,person,social_group,h.B1_q5
+TUS-1998,person,hh_size,TRY_CAST(h.B1_q1 AS INTEGER)
+TUS-1998,person,mpce,TRY_CAST(h.B1_q10 AS DOUBLE)
+TUS-1998,person,subround,p.subround
+TUS-1998,person,day_of_week,CAST(NULL AS VARCHAR)
+TUS-1998,person,day_type,'week'
+TUS-1998,person,weight,TRY_CAST(p.wgt_combined_st AS DOUBLE)
+TUS-1998,activity,.from,"tus1998_activity a JOIN (SELECT Key_Membno, TRY_CAST(B2_c16 AS DOUBLE) AS d1, TRY_CAST(B2_c17 AS DOUBLE) AS d2, TRY_CAST(B2_c18 AS DOUBLE) AS d3 FROM (SELECT DISTINCT ON (Key_Membno) * FROM tus1998_person ORDER BY Key_Membno)) p ON p.Key_Membno = a.Key_membno JOIN (SELECT Key_membno, bool_or(B3_c0a = '1') AS o1, bool_or(B3_c0a = '2') AS o2, bool_or(B3_c0a = '3') AS o3 FROM tus1998_activity GROUP BY Key_membno) o ON o.Key_membno = a.Key_membno"
+TUS-1998,activity,hhid,a.Key_hhold
+TUS-1998,activity,person_id,a.membno
+TUS-1998,activity,day_type,"CASE a.B3_c0a WHEN '1' THEN 'normal' WHEN '2' THEN 'weekly_variant' WHEN '3' THEN 'abnormal' END"
+TUS-1998,activity,slot_start,"lpad(CAST((TRY_CAST(a.B3_c0b AS INTEGER) + 3) % 24 AS VARCHAR), 2, '0') || ':00'"
+TUS-1998,activity,slot_end,"lpad(CAST((TRY_CAST(a.B3_c0b AS INTEGER) + 4) % 24 AS VARCHAR), 2, '0') || ':00'"
+TUS-1998,activity,minutes,"TRY_CAST(a.B3_q5_c5 AS DOUBLE) * CASE WHEN (CASE WHEN o1 THEN d1 ELSE 0 END + CASE WHEN o2 THEN d2 ELSE 0 END + CASE WHEN o3 THEN d3 ELSE 0 END) > 0 THEN (CASE a.B3_c0a WHEN '1' THEN d1 WHEN '2' THEN d2 ELSE d3 END) / (CASE WHEN o1 THEN d1 ELSE 0 END + CASE WHEN o2 THEN d2 ELSE 0 END + CASE WHEN o3 THEN d3 ELSE 0 END) ELSE 1.0 / (CAST(o1 AS INTEGER) + CAST(o2 AS INTEGER) + CAST(o3 AS INTEGER)) END"
+TUS-1998,activity,minutes_major,CAST(NULL AS DOUBLE)
+TUS-1998,activity,activity_code,a.B3_q5_c7
+TUS-1998,activity,multiple,a.B3_q5_c3 = '1'
+TUS-1998,activity,simultaneous,CAST(NULL AS BOOLEAN)
+TUS-1998,activity,major,CAST(NULL AS BOOLEAN)
+TUS-1998,activity,location,"CASE a.B3_q5_c6 WHEN '1' THEN 'within_household' WHEN '2' THEN 'outside_household' END"
+TUS-1998,activity,paid_code,a.B3_q5_c8
+TUS-1998,activity,paid,CAST(NULL AS BOOLEAN)
+TUS-2019,person,.from,"tus2019_person p LEFT JOIN tus2019_household_char h ON h.fsu = p.fsu AND h.b1q4 = p.b1q4 LEFT JOIN tus2019_day d ON d.fsu = p.fsu AND d.b1q4 = p.b1q4 AND d.b5q1 = p.b3q1"
+TUS-2019,person,state,"substr(p.nss_region, 1, 2)"
+TUS-2019,person,district,p.district
+TUS-2019,person,sector,"CASE p.sector WHEN '1' THEN 'rural' WHEN '2' THEN 'urban' END"
+TUS-2019,person,hhid,p.fsu || p.b1q4
+TUS-2019,person,person_id,p.b3q1
+TUS-2019,person,sex,"CASE p.b3q4 WHEN '1' THEN 'male' WHEN '2' THEN 'female' WHEN '3' THEN 'transgender' END"
+TUS-2019,person,age,TRY_CAST(p.b3q5 AS INTEGER)
+TUS-2019,person,marital_status,p.b3q6
+TUS-2019,person,education,p.b3q7
+TUS-2019,person,activity_status,p.b3q8
+TUS-2019,person,religion,h.b4q2
+TUS-2019,person,social_group,h.b4q3
+TUS-2019,person,hh_size,TRY_CAST(h.b4q1 AS INTEGER)
+TUS-2019,person,mpce,"TRY_CAST(h.b4q9 AS DOUBLE) / NULLIF(TRY_CAST(h.b4q1 AS DOUBLE), 0)"
+TUS-2019,person,subround,p.subround
+TUS-2019,person,day_of_week,d.b5q5
+TUS-2019,person,day_type,"CASE d.b5q6 WHEN '1' THEN 'normal' WHEN '2' THEN 'other' END"
+TUS-2019,person,weight,TRY_CAST(p.mult AS DOUBLE) / 100
+TUS-2019,activity,.from,"(SELECT *, count(*) OVER (PARTITION BY fsu, b1q4, b6q1, b6q4, b6q5) AS n_slot FROM tus2019_activity) a"
+TUS-2019,activity,hhid,a.fsu || a.b1q4
+TUS-2019,activity,person_id,a.b6q1
+TUS-2019,activity,day_type,CAST(NULL AS VARCHAR)
+TUS-2019,activity,slot_start,a.b6q4
+TUS-2019,activity,slot_end,a.b6q5
+TUS-2019,activity,minutes,"tus_slot_minutes(a.b6q4, a.b6q5) / a.n_slot"
+TUS-2019,activity,minutes_major,"CASE WHEN a.b6q9 = '1' THEN tus_slot_minutes(a.b6q4, a.b6q5) ELSE 0 END"
+TUS-2019,activity,activity_code,a.b6q10
+TUS-2019,activity,multiple,a.b6q6 = '1'
+TUS-2019,activity,simultaneous,a.b6q7 = '1'
+TUS-2019,activity,major,a.b6q9 = '1'
+TUS-2019,activity,location,"CASE a.b6q11 WHEN '1' THEN 'within_dwelling' WHEN '2' THEN 'outside_fixed' WHEN '3' THEN 'outside_nonfixed' END"
+TUS-2019,activity,paid_code,a.b6q12
+TUS-2019,activity,paid,TRY_CAST(a.b6q12 AS INTEGER) >= 13
+TUS-2024,person,.from,"(SELECT DISTINCT ON (fsu_serial_no, sample_hh_no, person_serial_no) * FROM tus2024_person_activity ORDER BY fsu_serial_no, sample_hh_no, person_serial_no, activity_serial_no) p LEFT JOIN tus2024_household h ON h.fsu_serial_no = p.fsu_serial_no AND h.sample_hh_no = p.sample_hh_no"
+TUS-2024,person,state,"substr(p.nss_region, 1, 2)"
+TUS-2024,person,district,p.district
+TUS-2024,person,sector,"CASE p.sector WHEN '1' THEN 'rural' WHEN '2' THEN 'urban' END"
+TUS-2024,person,hhid,p.fsu_serial_no || p.sample_hh_no
+TUS-2024,person,person_id,p.person_serial_no
+TUS-2024,person,sex,"CASE p.gender WHEN '1' THEN 'male' WHEN '2' THEN 'female' WHEN '3' THEN 'transgender' END"
+TUS-2024,person,age,TRY_CAST(p.age AS INTEGER)
+TUS-2024,person,marital_status,p.marital_status
+TUS-2024,person,education,p.highest_education
+TUS-2024,person,activity_status,p.principal_activity_status
+TUS-2024,person,religion,h.religion
+TUS-2024,person,social_group,h.social_group
+TUS-2024,person,hh_size,TRY_CAST(h.household_size AS INTEGER)
+TUS-2024,person,mpce,"TRY_CAST(h.monthly_exp_e_total AS DOUBLE) / NULLIF(TRY_CAST(h.household_size AS DOUBLE), 0)"
+TUS-2024,person,subround,p.sub_round
+TUS-2024,person,day_of_week,p.day_of_week
+TUS-2024,person,day_type,"CASE p.type_of_day WHEN '1' THEN 'normal' WHEN '2' THEN 'other' END"
+TUS-2024,person,weight,TRY_CAST(p.mult AS DOUBLE) / 100
+TUS-2024,activity,.from,"(SELECT *, count(*) OVER (PARTITION BY fsu_serial_no, sample_hh_no, person_serial_no, time_from, time_to) AS n_slot FROM tus2024_person_activity WHERE activity_code_3digit <> '') a"
+TUS-2024,activity,hhid,a.fsu_serial_no || a.sample_hh_no
+TUS-2024,activity,person_id,a.person_serial_no
+TUS-2024,activity,day_type,CAST(NULL AS VARCHAR)
+TUS-2024,activity,slot_start,a.time_from
+TUS-2024,activity,slot_end,a.time_to
+TUS-2024,activity,minutes,"tus_slot_minutes(a.time_from, a.time_to) / a.n_slot"
+TUS-2024,activity,minutes_major,"CASE WHEN a.major_activity_flag = '1' THEN tus_slot_minutes(a.time_from, a.time_to) ELSE 0 END"
+TUS-2024,activity,activity_code,a.activity_code_3digit
+TUS-2024,activity,multiple,a.multiple_activity_flag = '1'
+TUS-2024,activity,simultaneous,a.simultaneous_activity_flag = '1'
+TUS-2024,activity,major,a.major_activity_flag = '1'
+TUS-2024,activity,location,"CASE a.activity_location WHEN '1' THEN 'within_dwelling' WHEN '2' THEN 'outside_fixed' WHEN '3' THEN 'outside_nonfixed' END"
+TUS-2024,activity,paid_code,a.unpaid_paid_status
+TUS-2024,activity,paid,TRY_CAST(a.unpaid_paid_status AS INTEGER) >= 13

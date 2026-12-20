@@ -1,0 +1,980 @@
+---
+title: "How India Spends Its Time"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{How India Spends Its Time}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE, comment = "#>", message = FALSE, warning = FALSE,
+  fig.width = 8, fig.height = 5, dpi = 150, out.width = "100%",
+  fig.path = "how-india-spends-its-time-", fig.cap = "",
+  fig.alt = quote(paste(unlist(ggplot2::last_plot()$labels[c("title", "subtitle")]), collapse = ". "))
+)
+data_dir <- path.expand(getOption("tus.data_dir", "~/data/timeuse_parquet"))
+```
+
+```{r build, eval = FALSE}
+library(timeusesurveyindia)
+tus_download("~/data/timeuse_raw")
+tus_build("~/data/timeuse_raw", "~/data/timeuse_parquet")
+tus_harmonize("~/data/timeuse_parquet")
+```
+
+```{r setup}
+library(timeusesurveyindia)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+con <- tus_connect(data_dir)
+
+broad_labels <- c(
+  paid_work = "Paid work and own-use production",
+  unpaid_domestic = "Unpaid domestic work",
+  unpaid_care = "Unpaid care of household members",
+  volunteer = "Volunteer work",
+  learning = "Learning",
+  social_leisure = "Social life, religion and leisure",
+  self_care = "Sleep, eating and self-care"
+)
+broad_colours <- c(
+  paid_work = "#1b6ca8", unpaid_domestic = "#d1495b", unpaid_care = "#edae49",
+  volunteer = "#8e6c8a", learning = "#00798c", social_leisure = "#66a182",
+  self_care = "#c9c9c9"
+)
+sex_colours <- c(female = "#d1495b", male = "#1b6ca8")
+sector_colours <- c(rural = "#2a9d8f", urban = "#264653")
+
+theme_set(theme_minimal(base_size = 11) +
+  theme(
+    panel.grid.minor = element_blank(),
+    legend.position = "bottom",
+    plot.title.position = "plot"
+  ))
+
+icatus <- c("TUS-2019", "TUS-2024")
+icatus_codes <- tus_activity_codes("icatus2016")
+
+travel_codes <- icatus_codes |>
+  filter(grepl("travel|commut|accompany", label, ignore.case = TRUE)) |>
+  pull(code)
+travel_codes
+```
+
+```{r person-codes-preview}
+tus_person_codes("activity_status") |>
+  filter(code %in% c("11", "31", "51", "81", "91", "92", "93")) |>
+  select(code, label) |>
+  knitr::kable(caption = "Selected principal activity status codes (Schedule 10.6)")
+```
+
+```{r day}
+day <- tus_time_spent(con, by = "sex", activity = "broad", rounds = icatus) |>
+  filter(sex != "transgender")
+
+day |>
+  select(round, sex, activity, minutes_per_person) |>
+  mutate(minutes_per_person = round(minutes_per_person)) |>
+  pivot_wider(names_from = c(sex, round), values_from = minutes_per_person) |>
+  mutate(activity = broad_labels[activity]) |>
+  knitr::kable(caption = "Minutes in a day per person, age 6 and above")
+```
+
+```{r day-plot, fig.height = 4}
+ggplot(day, aes(minutes_per_person / 60, interaction(sex, round, sep = "  "),
+                fill = factor(activity, rev(names(broad_labels))))) +
+  geom_col(width = 0.7) +
+  scale_fill_manual(values = broad_colours, labels = broad_labels, breaks = names(broad_labels)) +
+  scale_x_continuous(breaks = seq(0, 24, 4), expand = c(0, 0)) +
+  labs(x = "Hours in a day", y = NULL, fill = NULL,
+       title = "The 24 hours of an average day") +
+  guides(fill = guide_legend(nrow = 3))
+```
+
+```{r shifts-2019-2024}
+shifts <- DBI::dbGetQuery(con, "
+  WITH p AS (
+    SELECT round, hhid, person_id, sex, weight
+    FROM person
+    WHERE round IN ('TUS-2019', 'TUS-2024') AND has_diary AND age >= 6 AND sex IN ('female', 'male')
+  ),
+  a AS (
+    SELECT round, hhid, person_id,
+      sum(CASE WHEN activity_code IN ('911', '912') THEN minutes ELSE 0 END) AS sleep,
+      sum(CASE WHEN activity_code IN ('842', '843', '849') THEN minutes ELSE 0 END) AS media_screen,
+      sum(CASE WHEN activity_code IN ('711', '712') THEN minutes ELSE 0 END) AS socializing,
+      sum(CASE WHEN activity_code IN ('311', '312', '313') THEN minutes ELSE 0 END) AS cooking,
+      sum(CASE WHEN activity_code IN ('181', '182') THEN minutes ELSE 0 END) AS work_travel,
+      sum(CASE WHEN activity_code = '640' THEN minutes ELSE 0 END) AS learning_travel,
+      sum(CASE WHEN simultaneous THEN minutes ELSE 0 END) AS simultaneous_min
+    FROM activity
+    WHERE round IN ('TUS-2019', 'TUS-2024')
+    GROUP BY 1, 2, 3
+  )
+  SELECT p.sex, p.round,
+    sum(p.weight * a.sleep) / sum(p.weight) AS sleep,
+    sum(p.weight * a.media_screen) / sum(p.weight) AS media_screen,
+    sum(p.weight * a.socializing) / sum(p.weight) AS socializing,
+    sum(p.weight * a.cooking) / sum(p.weight) AS cooking,
+    sum(p.weight * a.work_travel) / sum(p.weight) AS work_travel,
+    sum(p.weight * a.learning_travel) / sum(p.weight) AS learning_travel,
+    sum(p.weight * a.simultaneous_min) / sum(p.weight) AS simultaneous_min
+  FROM p JOIN a USING (round, hhid, person_id)
+  GROUP BY 1, 2
+  ORDER BY 1, 2")
+
+shifts |>
+  pivot_longer(-c(sex, round), names_to = "indicator", values_to = "minutes") |>
+  mutate(minutes = round(minutes, 1)) |>
+  pivot_wider(names_from = c(sex, round), values_from = minutes) |>
+  mutate(indicator = c(
+    sleep = "Sleep (911, 912)",
+    media_screen = "TV, video, audio and media (842, 843, 849)",
+    socializing = "Talking and socializing (711, 712)",
+    cooking = "Preparing, serving and cleaning meals (311-313)",
+    work_travel = "Employment travel and commuting (181, 182)",
+    learning_travel = "Learning-related travel (640)",
+    simultaneous_min = "Minutes recorded as simultaneous"
+  )[indicator]) |>
+  knitr::kable(caption = "Detailed daily activities: 2019 vs 2024 (minutes per person, age 6+)")
+```
+
+```{r student-overview}
+stu_lrn <- tus_time_spent(
+  con, by = NULL, rounds = icatus, min_age = 6,
+  where = list(activity_status = "91"), codes = "640", se = TRUE
+) |> mutate(travel_type = "Learning travel (640)")
+
+stu_all <- tus_time_spent(
+  con, by = NULL, rounds = icatus, min_age = 6,
+  where = list(activity_status = "91"), codes = travel_codes, se = TRUE
+) |> mutate(travel_type = "All travel (13 codes)")
+
+stu_major <- tus_time_spent(
+  con, by = NULL, rounds = icatus, min_age = 6, rule = "major",
+  where = list(activity_status = "91"), codes = "640", se = TRUE
+) |> mutate(travel_type = "Learning travel (640, major rule)")
+
+bind_rows(stu_lrn, stu_all, stu_major) |>
+  transmute(
+    round,
+    measure = travel_type,
+    `n (sample)` = format(n_persons, big.mark = ","),
+    `participation (%)` = round(100 * participation, 1),
+    `min / student` = round(minutes_per_person, 1),
+    `SE (cluster)` = round(se, 2),
+    `min / traveller` = round(minutes_per_participant, 1)
+  ) |>
+  knitr::kable(caption = "Daily travel of students (activity_status = 91, age 6+, all diary days)")
+```
+
+```{r student-calendar, fig.height = 4.5}
+dow_lab <- tus_person_codes("day_of_week") |> select(day_of_week = code, day_label = label)
+sr_lab <- tus_person_codes("subround") |> select(subround = code, quarter = label)
+
+cal_dow <- tus_time_spent(
+  con, by = c("day_of_week", "day_type"), rounds = "TUS-2024",
+  min_age = 6, max_age = 22, where = list(activity_status = "91"), codes = "640"
+) |>
+  left_join(dow_lab, by = "day_of_week") |>
+  mutate(day_label = factor(substr(day_label, 1, 3), c("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")))
+
+cal_sr <- tus_time_spent(
+  con, by = "subround", rounds = icatus,
+  min_age = 6, max_age = 22, where = list(activity_status = "91"), codes = "640"
+) |>
+  left_join(sr_lab, by = "subround") |>
+  mutate(quarter = factor(quarter, c("Jan-Mar", "Apr-Jun", "Jul-Sep", "Oct-Dec")))
+
+ggplot(cal_dow, aes(day_label, minutes_per_person, fill = day_type)) +
+  geom_col(position = "dodge", width = 0.7) +
+  scale_fill_manual(values = c(normal = "#00798c", other = "#d1495b"),
+                    labels = c(normal = "Normal day", other = "Other day (holiday/vacation/illness)")) +
+  labs(x = NULL, y = "Minutes per student (code 640)", fill = NULL,
+       title = "Student learning travel by day of week and day type, 2024",
+       subtitle = "Ages 6-22; Saturday matches Monday-Friday on normal school days")
+```
+
+```{r student-seasonality, fig.height = 4}
+cal_sr |>
+  select(round, quarter, `All students` = minutes_per_person, `Travelling students` = minutes_per_participant) |>
+  pivot_longer(c(`All students`, `Travelling students`), names_to = "metric", values_to = "minutes") |>
+  ggplot(aes(quarter, minutes, colour = round, group = interaction(round, metric), linetype = metric)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 2) +
+  scale_colour_manual(values = c("TUS-2019" = "grey45", "TUS-2024" = "#00798c")) +
+  scale_y_continuous(limits = c(0, NA)) +
+  labs(x = "Survey subround", y = "Minutes in a day (code 640)", colour = NULL, linetype = NULL,
+       title = "Summer vacation (Apr-Jun) cuts participation, not commute length",
+       subtitle = "Students aged 6-22: per-student mean drops sharply in Q2 while per-traveller duration stays near 65 minutes")
+```
+
+```{r travel-heaping, fig.height = 4}
+heap <- DBI::dbGetQuery(con, "
+  WITH p AS (
+    SELECT hhid, person_id, weight
+    FROM person
+    WHERE round = 'TUS-2024' AND has_diary AND age BETWEEN 6 AND 22 AND activity_status = '91'
+  ),
+  t AS (
+    SELECT hhid, person_id, round(sum(minutes)) AS mins
+    FROM activity
+    WHERE round = 'TUS-2024' AND activity_code = '640'
+    GROUP BY 1, 2
+  ),
+  tot AS (SELECT sum(p.weight) AS w FROM p JOIN t USING (hhid, person_id))
+  SELECT t.mins, sum(p.weight) / any_value(tot.w) AS share
+  FROM p JOIN t USING (hhid, person_id), tot
+  GROUP BY 1
+  HAVING t.mins <= 180 AND share >= 0.004
+  ORDER BY 1")
+
+ggplot(heap, aes(mins, share)) +
+  geom_col(fill = "#00798c", width = 6) +
+  scale_x_continuous(breaks = seq(0, 180, 30)) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(x = "Recorded daily learning travel (minutes)", y = "Share of travelling students",
+       title = "Heaping at 30-minute slot multiples dominates student travel diaries, 2024",
+       subtitle = "60.4% of travelling students record exactly 60 minutes (two 30-minute slots)")
+```
+
+```{r student-age-sector, fig.height = 5}
+age_sec <- DBI::dbGetQuery(con, "
+  WITH p AS (
+    SELECT hhid, person_id, substr(hhid, 1, 5) AS fsu, age, sector, weight
+    FROM person
+    WHERE round = 'TUS-2024' AND has_diary AND age BETWEEN 6 AND 23 AND activity_status = '91'
+  ),
+  t AS (
+    SELECT hhid, person_id, sum(minutes) AS trv
+    FROM activity
+    WHERE round = 'TUS-2024' AND activity_code = '640'
+    GROUP BY 1, 2
+  ),
+  j AS (
+    SELECT p.age, p.sector, p.fsu, p.weight, coalesce(t.trv, 0.0) AS trv
+    FROM p LEFT JOIN t USING (hhid, person_id)
+  ),
+  trav AS (
+    SELECT * FROM j WHERE trv > 0
+  ),
+  m AS (
+    SELECT age, sector, count(*) AS n_trav, count(DISTINCT fsu) AS n_fsu,
+      sum(weight) AS W,
+      sum(weight * trv) / sum(weight) AS min_part,
+      sum(CASE WHEN trv >= 90 THEN weight ELSE 0 END) / sum(weight) AS share_90p
+    FROM trav GROUP BY 1, 2
+  ),
+  cl AS (
+    SELECT t.age, t.sector, t.fsu,
+      sum(t.weight * (t.trv - m.min_part)) AS z_min,
+      sum(t.weight * (CASE WHEN t.trv >= 90 THEN 1.0 ELSE 0.0 END - m.share_90p)) AS z_90
+    FROM trav t JOIN m USING (age, sector)
+    GROUP BY 1, 2, 3
+  )
+  SELECT m.age, m.sector, m.n_trav, m.min_part, m.share_90p,
+    sqrt(sum(cl.z_min * cl.z_min) * (m.n_fsu / NULLIF(m.n_fsu - 1.0, 0))) / m.W AS se_min,
+    sqrt(sum(cl.z_90 * cl.z_90) * (m.n_fsu / NULLIF(m.n_fsu - 1.0, 0))) / m.W AS se_90
+  FROM m JOIN cl USING (age, sector)
+  GROUP BY m.age, m.sector, m.n_trav, m.n_fsu, m.W, m.min_part, m.share_90p
+  ORDER BY 1, 2")
+
+age_plot_df <- bind_rows(
+  transmute(age_sec, age, sector,
+            panel = "Minutes per travelling student",
+            val = min_part, lo = min_part - 1.96 * se_min, hi = min_part + 1.96 * se_min),
+  transmute(age_sec, age, sector,
+            panel = "Share of travelling students commuting 90+ min/day (%)",
+            val = 100 * share_90p, lo = 100 * pmax(0, share_90p - 1.96 * se_90),
+            hi = 100 * pmin(1, share_90p + 1.96 * se_90))
+)
+
+ggplot(age_plot_df, aes(age, val, colour = sector, fill = sector)) +
+  geom_vline(xintercept = c(14, 18), linetype = "dashed", colour = "grey70") +
+  geom_ribbon(aes(ymin = lo, ymax = hi), alpha = 0.18, colour = NA) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 1.6) +
+  facet_wrap(~ panel, scales = "free_y", ncol = 1) +
+  scale_colour_manual(values = sector_colours) +
+  scale_fill_manual(values = sector_colours) +
+  scale_x_continuous(breaks = seq(6, 23, 2)) +
+  labs(x = "Age (years)", y = NULL, colour = NULL, fill = NULL,
+       title = "Student commuting jumps at college entry, and rural overtakes urban, 2024",
+       subtitle = "Dashed lines at age 14 (secondary) and 18 (college). Ribbons show FSU-clustered 95% intervals")
+```
+
+```{r student-rush-hour, fig.height = 4.2}
+rush <- DBI::dbGetQuery(con, "
+  WITH p AS (
+    SELECT hhid, person_id, sector, weight,
+      CASE
+        WHEN age BETWEEN 6 AND 13 THEN 'Ages 6-13 (Primary/Middle)'
+        WHEN age BETWEEN 14 AND 17 THEN 'Ages 14-17 (Secondary/HS)'
+        ELSE 'Ages 18-22 (College)'
+      END AS stage
+    FROM person
+    WHERE round = 'TUS-2024' AND has_diary AND age BETWEEN 6 AND 22
+      AND activity_status = '91' AND day_type = 'normal'
+      AND day_of_week IN ('1','2','3','4','5','6')
+  ),
+  a AS (
+    SELECT p.sector, p.stage, p.weight, a.minutes,
+      ((CAST(substr(a.slot_start, 1, 2) AS INT) * 60 + CAST(substr(a.slot_start, 4, 2) AS INT)) - 240 + 1440) % 1440 AS s,
+      CASE WHEN ((CAST(substr(a.slot_end, 1, 2) AS INT) * 60 + CAST(substr(a.slot_end, 4, 2) AS INT))
+                - (CAST(substr(a.slot_start, 1, 2) AS INT) * 60 + CAST(substr(a.slot_start, 4, 2) AS INT)) + 1440) % 1440 = 0
+           THEN 1440
+           ELSE ((CAST(substr(a.slot_end, 1, 2) AS INT) * 60 + CAST(substr(a.slot_end, 4, 2) AS INT))
+                - (CAST(substr(a.slot_start, 1, 2) AS INT) * 60 + CAST(substr(a.slot_start, 4, 2) AS INT)) + 1440) % 1440
+      END AS len
+    FROM activity a JOIN p USING (hhid, person_id)
+    WHERE a.round = 'TUS-2024' AND a.activity_code = '640'
+  ),
+  bins AS (SELECT sector, stage, weight, minutes / len AS share, unnest(range(s // 30, (s + len) // 30)) AS bin FROM a),
+  tot AS (SELECT sector, stage, sum(weight) AS w FROM p GROUP BY 1, 2)
+  SELECT sector, stage, 4 + bin / 2.0 AS hour, sum(weight * share) / any_value(tot.w) AS share
+  FROM bins JOIN tot USING (sector, stage)
+  GROUP BY 1, 2, 3
+  HAVING hour BETWEEN 6 AND 19.5")
+
+rush |>
+  mutate(stage = factor(stage, c("Ages 6-13 (Primary/Middle)", "Ages 14-17 (Secondary/HS)", "Ages 18-22 (College)"))) |>
+  ggplot(aes(hour, share, colour = sector)) +
+  geom_line(linewidth = 0.9) +
+  facet_wrap(~ stage, nrow = 1) +
+  scale_colour_manual(values = sector_colours) +
+  scale_x_continuous(breaks = seq(6, 18, 3), labels = \(h) sprintf("%02d:00", h)) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(x = "Time of day", y = "Share of students in transit", colour = NULL,
+       title = "When Indian students are on the road (normal Mon-Sat days, 2024)",
+       subtitle = "Urban school buses leave earlier (07:00-07:30); rural college travel peaks wider and higher")
+```
+
+```{r student-age-sex-sector-table}
+stu_grid <- DBI::dbGetQuery(con, "
+  WITH p AS (
+    SELECT hhid, person_id, age, sex, sector, weight,
+      CASE
+        WHEN age BETWEEN 6 AND 10 THEN '06-10 Primary'
+        WHEN age BETWEEN 11 AND 13 THEN '11-13 Upper primary'
+        WHEN age BETWEEN 14 AND 15 THEN '14-15 Secondary'
+        WHEN age BETWEEN 16 AND 17 THEN '16-17 Higher sec'
+        WHEN age BETWEEN 18 AND 22 THEN '18-22 College'
+        ELSE '23-29 Postgrad/older'
+      END AS stage
+    FROM person
+    WHERE round = 'TUS-2024' AND has_diary AND age BETWEEN 6 AND 29
+      AND activity_status = '91' AND sex IN ('female', 'male')
+  ),
+  a AS (
+    SELECT hhid, person_id,
+      sum(CASE WHEN activity_code = '640' THEN minutes ELSE 0 END) AS trv_lrn,
+      sum(CASE WHEN activity_code IN ('181','182','250','380','441','442','443','444','540','640','750','860','950')
+               THEN minutes ELSE 0 END) AS trv_all
+    FROM activity WHERE round = 'TUS-2024' GROUP BY 1, 2
+  )
+  SELECT p.stage, p.sector, p.sex, count(*) AS n,
+    round(100 * sum(CASE WHEN a.trv_lrn > 0 THEN p.weight ELSE 0 END) / sum(p.weight), 1) AS pct_trv,
+    round(sum(p.weight * a.trv_lrn) / sum(p.weight), 1) AS lrn_all,
+    round(sum(p.weight * a.trv_lrn) / NULLIF(sum(CASE WHEN a.trv_lrn > 0 THEN p.weight ELSE 0 END), 0), 1) AS lrn_part,
+    round(100 * sum(CASE WHEN a.trv_lrn >= 90 THEN p.weight ELSE 0 END)
+          / NULLIF(sum(CASE WHEN a.trv_lrn > 0 THEN p.weight ELSE 0 END), 0), 1) AS pct_90p,
+    round(sum(p.weight * (a.trv_all - a.trv_lrn)) / sum(p.weight), 1) AS non_lrn_trv
+  FROM p LEFT JOIN a USING (hhid, person_id)
+  GROUP BY 1, 2, 3
+  ORDER BY 1, 2, 3")
+
+stu_grid |>
+  knitr::kable(
+    col.names = c("Age stage", "Sector", "Sex", "n", "Travel (%)",
+                  "Learning trv (all)", "Learning trv (trav.)", "90+ min (% of trav.)",
+                  "Non-learning trv (all)"),
+    caption = "Student travel by age stage, sector, and sex (TUS-2024, minutes/day)"
+  )
+```
+
+```{r student-selection-double-shift, fig.height = 5.5}
+enroll <- DBI::dbGetQuery(con, "
+  SELECT round,
+    CASE
+      WHEN age BETWEEN 6 AND 10 THEN '6-10'
+      WHEN age BETWEEN 11 AND 13 THEN '11-13'
+      WHEN age BETWEEN 14 AND 15 THEN '14-15'
+      WHEN age BETWEEN 16 AND 17 THEN '16-17'
+      WHEN age BETWEEN 18 AND 22 THEN '18-22'
+    END AS stage,
+    sector, sex,
+    100.0 * sum(CASE WHEN activity_status = '91' THEN weight ELSE 0 END) / sum(weight) AS pct_enrolled
+  FROM person
+  WHERE round IN ('TUS-2019', 'TUS-2024') AND has_diary AND age BETWEEN 6 AND 22
+    AND sex IN ('female', 'male')
+  GROUP BY 1, 2, 3, 4") |>
+  mutate(stage = factor(stage, c("6-10", "11-13", "14-15", "16-17", "18-22")))
+
+ggplot(enroll, aes(stage, pct_enrolled, colour = sex, linetype = round,
+                   group = interaction(sex, round))) +
+  geom_line(linewidth = 0.85) + geom_point(size = 1.8) +
+  facet_wrap(~ sector) +
+  scale_colour_manual(values = sex_colours) +
+  labs(x = "Age band (years)", y = "Share with principal status = student (%)",
+       colour = NULL, linetype = NULL,
+       title = "Selection into the student pool: enrollment drops sharply after age 15",
+       subtitle = "Rural women's 18-22 gap narrowed from 11.0 pp (2019) to 6.5 pp (2024); urban women overtook men")
+```
+
+```{r student-double-shift, fig.height = 5.5}
+dshift <- DBI::dbGetQuery(con, "
+  WITH p AS (
+    SELECT hhid, person_id, sex, sector, weight,
+      CASE
+        WHEN age BETWEEN 6 AND 10 THEN '6-10'
+        WHEN age BETWEEN 11 AND 13 THEN '11-13'
+        WHEN age BETWEEN 14 AND 15 THEN '14-15'
+        WHEN age BETWEEN 16 AND 17 THEN '16-17'
+        ELSE '18-22'
+      END AS stage
+    FROM person
+    WHERE round = 'TUS-2024' AND has_diary AND age BETWEEN 6 AND 22
+      AND activity_status = '91' AND sex IN ('female', 'male')
+  ),
+  a AS (
+    SELECT hhid, person_id,
+      sum(CASE WHEN activity_broad IN ('unpaid_domestic', 'unpaid_care') THEN minutes ELSE 0 END) AS unpaid,
+      sum(CASE WHEN activity_code IN ('823', '831', '832') THEN minutes ELSE 0 END) AS play_sport,
+      sum(CASE WHEN activity_code = '620' THEN minutes ELSE 0 END) AS homework,
+      sum(CASE WHEN activity_code IN ('181','182','250','380','441','442','443','444','540','750','860','950')
+               THEN minutes ELSE 0 END) AS non_school_travel
+    FROM activity WHERE round = 'TUS-2024' GROUP BY 1, 2
+  )
+  SELECT p.stage, p.sector, p.sex,
+    sum(p.weight * a.unpaid) / sum(p.weight) AS unpaid,
+    sum(p.weight * a.play_sport) / sum(p.weight) AS play_sport,
+    sum(p.weight * a.homework) / sum(p.weight) AS homework,
+    sum(p.weight * a.non_school_travel) / sum(p.weight) AS non_school_travel
+  FROM p JOIN a USING (hhid, person_id)
+  GROUP BY 1, 2, 3") |>
+  pivot_longer(c(unpaid, play_sport, homework, non_school_travel),
+               names_to = "metric", values_to = "minutes") |>
+  mutate(
+    stage = factor(stage, c("6-10", "11-13", "14-15", "16-17", "18-22")),
+    metric = factor(metric,
+      levels = c("unpaid", "play_sport", "homework", "non_school_travel"),
+      labels = c("Unpaid domestic & care work", "Games, play & sports",
+                 "Homework & tuition (620)", "Non-learning travel"))
+  )
+
+ggplot(dshift, aes(stage, minutes, colour = sex, linetype = sector,
+                   group = interaction(sex, sector))) +
+  geom_line(linewidth = 0.85) + geom_point(size = 1.6) +
+  facet_wrap(~ metric, scales = "free_y") +
+  scale_colour_manual(values = sex_colours) +
+  labs(x = "Age band (years)", y = "Minutes in a day per student", colour = NULL, linetype = NULL,
+       title = "The student double shift: girls protect study time by giving up play and mobility, 2024",
+       subtitle = "Full-time students (activity_status = 91), ages 6-22")
+```
+
+```{r student-mpce, fig.height = 4.5}
+mpce_trv <- DBI::dbGetQuery(con, "
+  WITH p0 AS (
+    SELECT hhid, person_id, sector, weight,
+      CASE
+        WHEN age BETWEEN 6 AND 10 THEN '6-10 Primary'
+        WHEN age BETWEEN 11 AND 15 THEN '11-15 Middle/Sec'
+        WHEN age BETWEEN 16 AND 17 THEN '16-17 Higher sec'
+        ELSE '18-22 College'
+      END AS stage,
+      ntile(5) OVER (PARTITION BY sector ORDER BY mpce) AS q
+    FROM person
+    WHERE round = 'TUS-2024' AND has_diary AND age BETWEEN 6 AND 22
+      AND activity_status = '91' AND mpce IS NOT NULL
+  ),
+  t AS (
+    SELECT hhid, person_id, sum(minutes) AS trv
+    FROM activity WHERE round = 'TUS-2024' AND activity_code = '640'
+    GROUP BY 1, 2
+  )
+  SELECT p0.stage, p0.sector, p0.q,
+    100.0 * sum(CASE WHEN t.trv >= 90 THEN p0.weight ELSE 0 END) / sum(p0.weight) AS pct_90p
+  FROM p0 JOIN t USING (hhid, person_id)
+  GROUP BY 1, 2, 3") |>
+  mutate(
+    stage = factor(stage, c("6-10 Primary", "11-15 Middle/Sec", "16-17 Higher sec", "18-22 College")),
+    q_label = factor(paste0("Q", q), paste0("Q", 1:5))
+  )
+
+ggplot(mpce_trv, aes(q_label, pct_90p, colour = sector, group = sector)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 2) +
+  facet_wrap(~ stage, nrow = 1) +
+  scale_colour_manual(values = sector_colours) +
+  labs(x = "Within-sector household MPCE quintile (Q1 = poorest, Q5 = richest)",
+       y = "Travelling students commuting 90+ min (%)", colour = NULL,
+       title = "School-choice commuting in childhood gives way to geography in college, 2024",
+       subtitle = "Wealthier families send children 6-17 farther; by ages 18-22 the rural-urban gap dominates")
+```
+
+```{r student-social-group}
+sg_lab <- tus_person_codes("social_group") |> select(social_group = code, group = label)
+tus_time_spent(
+  con, by = c("sector", "social_group"), rounds = "TUS-2024",
+  min_age = 6, max_age = 22, where = list(activity_status = "91"),
+  codes = "640", se = TRUE
+) |>
+  left_join(sg_lab, by = "social_group") |>
+  transmute(
+    sector,
+    `social group` = group,
+    n = format(n_persons, big.mark = ","),
+    `travel (%)` = round(100 * participation, 1),
+    `min / student` = round(minutes_per_person, 1),
+    `SE` = round(se, 2),
+    `min / traveller` = round(minutes_per_participant, 1)
+  ) |>
+  knitr::kable(caption = "Student learning travel (640) by social group and sector, ages 6-22, 2024")
+```
+
+```{r student-tradeoff, fig.height = 4.8}
+tradeoff <- DBI::dbGetQuery(con, "
+  WITH p AS (
+    SELECT hhid, person_id, sex, weight,
+      CASE
+        WHEN age BETWEEN 6 AND 13 THEN 'Ages 6-13'
+        WHEN age BETWEEN 14 AND 17 THEN 'Ages 14-17'
+        ELSE 'Ages 18-22'
+      END AS stage
+    FROM person
+    WHERE round = 'TUS-2024' AND has_diary AND age BETWEEN 6 AND 22
+      AND activity_status = '91' AND day_type = 'normal'
+      AND day_of_week IN ('1','2','3','4','5','6') AND sex IN ('female', 'male')
+  ),
+  a AS (
+    SELECT hhid, person_id,
+      sum(CASE WHEN activity_code = '640' THEN minutes ELSE 0 END) AS trv,
+      sum(CASE WHEN activity_code = '611' THEN minutes ELSE 0 END) AS school,
+      sum(CASE WHEN activity_code IN ('620', '630', '614') THEN minutes ELSE 0 END) AS homework,
+      sum(CASE WHEN activity_code IN ('911', '912') THEN minutes ELSE 0 END) AS sleep,
+      sum(CASE WHEN activity_broad IN ('unpaid_domestic', 'unpaid_care') THEN minutes ELSE 0 END) AS unpaid,
+      sum(CASE WHEN activity_broad = 'social_leisure' THEN minutes ELSE 0 END) AS leisure
+    FROM activity WHERE round = 'TUS-2024' GROUP BY 1, 2
+  ),
+  j AS (
+    SELECT p.stage, p.sex, p.weight, a.*,
+      CASE WHEN a.trv BETWEEN 46 AND 60 THEN 'typical_60'
+           WHEN a.trv >= 90 THEN 'long_90p' END AS grp
+    FROM p JOIN a USING (hhid, person_id)
+    WHERE a.school > 0 AND (a.trv BETWEEN 46 AND 60 OR a.trv >= 90)
+  )
+  SELECT stage, sex, grp,
+    sum(weight * trv) / sum(weight) AS trv,
+    sum(weight * sleep) / sum(weight) AS sleep,
+    sum(weight * leisure) / sum(weight) AS leisure,
+    sum(weight * school) / sum(weight) AS school,
+    sum(weight * homework) / sum(weight) AS homework,
+    sum(weight * unpaid) / sum(weight) AS unpaid
+  FROM j GROUP BY 1, 2, 3")
+
+delta <- tradeoff |>
+  pivot_longer(c(trv, sleep, leisure, school, homework, unpaid),
+               names_to = "activity", values_to = "min") |>
+  pivot_wider(names_from = grp, values_from = min) |>
+  mutate(
+    diff = long_90p - typical_60,
+    stage = factor(stage, c("Ages 6-13", "Ages 14-17", "Ages 18-22")),
+    activity = factor(activity,
+      levels = c("trv", "sleep", "leisure", "school", "unpaid", "homework"),
+      labels = c("Learning travel", "Sleep", "Social & leisure",
+                 "School attendance", "Unpaid domestic/care", "Homework & study"))
+  )
+
+ggplot(delta, aes(diff, activity, fill = sex)) +
+  geom_vline(xintercept = 0, colour = "grey50") +
+  geom_col(position = "dodge", width = 0.7) +
+  facet_wrap(~ stage, nrow = 1) +
+  scale_fill_manual(values = sex_colours) +
+  labs(x = "Difference in minutes/day (90+ min minus 46-60 min commuters)",
+       y = NULL, fill = NULL,
+       title = "Where an extra hour of student commuting comes from (age-stratified, 2024)",
+       subtitle = "Normal Mon-Sat school days (611 > 0): ~25 min come out of sleep in every age band")
+```
+
+```{r student-state-ci, fig.height = 8}
+stu_state <- tus_time_spent(
+  con, by = "state_name", rounds = "TUS-2024",
+  min_age = 6, max_age = 22, where = list(activity_status = "91"),
+  codes = "640", se = TRUE
+) |>
+  filter(n_persons >= 200) |>
+  mutate(state_name = reorder(state_name, minutes_per_participant))
+
+ggplot(stu_state, aes(y = state_name)) +
+  geom_segment(aes(x = minutes_per_person, xend = minutes_per_participant, yend = state_name),
+               colour = "grey75") +
+  geom_errorbar(aes(xmin = pmax(0, minutes_per_person - 1.96 * se),
+                    xmax = minutes_per_person + 1.96 * se),
+                orientation = "y", width = 0.25, colour = "#00798c", linewidth = 0.4) +
+  geom_point(aes(x = minutes_per_person, colour = "All students (with 95% cluster CI)"), size = 2) +
+  geom_point(aes(x = minutes_per_participant, colour = "Travelling students"), size = 2) +
+  scale_colour_manual(values = c("All students (with 95% cluster CI)" = "#00798c",
+                                 "Travelling students" = "#d1495b")) +
+  labs(x = "Minutes in a day (code 640)", y = NULL, colour = NULL,
+       title = "Student learning travel by state, ages 6-22, 2024",
+       subtitle = "States with 200+ sampled students, ordered by minutes per travelling student")
+```
+
+```{r lifecourse-travel, fig.height = 4.8}
+lc_travel <- DBI::dbGetQuery(con, "
+  WITH p AS (
+    SELECT hhid, person_id, sex, weight,
+      CASE
+        WHEN age BETWEEN 6 AND 14 THEN '6-14'
+        WHEN age BETWEEN 15 AND 19 THEN '15-19'
+        WHEN age BETWEEN 20 AND 24 THEN '20-24'
+        WHEN age BETWEEN 25 AND 29 THEN '25-29'
+        WHEN age BETWEEN 30 AND 44 THEN '30-44'
+        WHEN age BETWEEN 45 AND 59 THEN '45-59'
+        WHEN age BETWEEN 60 AND 69 THEN '60-69'
+        ELSE '70+'
+      END AS age_band
+    FROM person
+    WHERE round = 'TUS-2024' AND has_diary AND age >= 6 AND sex IN ('female', 'male')
+  ),
+  a AS (
+    SELECT hhid, person_id,
+      sum(CASE WHEN activity_code = '640' THEN minutes ELSE 0 END) AS Learning,
+      sum(CASE WHEN activity_code IN ('181', '182') THEN minutes ELSE 0 END) AS Employment,
+      sum(CASE WHEN activity_code IN ('250','380','441','442','443','444','540','750','860','950')
+               THEN minutes ELSE 0 END) AS Other
+    FROM activity WHERE round = 'TUS-2024' GROUP BY 1, 2
+  )
+  SELECT p.age_band, p.sex,
+    sum(p.weight * a.Learning) / sum(p.weight) AS Learning,
+    sum(p.weight * a.Employment) / sum(p.weight) AS Employment,
+    sum(p.weight * a.Other) / sum(p.weight) AS Other
+  FROM p JOIN a USING (hhid, person_id)
+  GROUP BY 1, 2") |>
+  pivot_longer(c(Learning, Employment, Other), names_to = "purpose", values_to = "minutes") |>
+  mutate(
+    age_band = factor(age_band, c("6-14", "15-19", "20-24", "25-29", "30-44", "45-59", "60-69", "70+")),
+    purpose = factor(purpose, c("Other", "Employment", "Learning"))
+  )
+
+ggplot(lc_travel, aes(age_band, minutes, fill = purpose)) +
+  geom_col(width = 0.72) +
+  facet_wrap(~ sex, nrow = 1) +
+  scale_fill_manual(values = c(Learning = "#00798c", Employment = "#1b6ca8", Other = "#edae49")) +
+  labs(x = "Age band (years)", y = "Minutes in a day per person", fill = "Travel purpose",
+       title = "Daily mobility across the life course, 2024",
+       subtitle = "All 13 ICATUS travel codes; schoolgirls match boys, but women 25-29 travel less (16 min) than men 70+ (29 min)")
+```
+
+```{r workers-vs-students}
+commute_cmp <- DBI::dbGetQuery(con, "
+  WITH p AS (
+    SELECT hhid, person_id, sex, sector, weight,
+      CASE
+        WHEN activity_status = '91' THEN 'Student (91)'
+        WHEN activity_status = '31' THEN 'Regular salaried (31)'
+        WHEN activity_status IN ('41', '51') THEN 'Casual labour (41, 51)'
+        WHEN activity_status IN ('11', '12', '21') THEN 'Self-employed / helper (11-21)'
+      END AS status_grp
+    FROM person
+    WHERE round = 'TUS-2024' AND has_diary AND age >= 6 AND sex IN ('female', 'male')
+  ),
+  a AS (
+    SELECT hhid, person_id,
+      sum(CASE WHEN activity_code IN ('181', '182') THEN minutes ELSE 0 END) AS work_trv,
+      sum(CASE WHEN activity_code = '640' THEN minutes ELSE 0 END) AS lrn_trv,
+      sum(CASE WHEN activity_code IN ('181','182','250','380','441','442','443','444','540','640','750','860','950')
+               THEN minutes ELSE 0 END) AS any_trv
+    FROM activity WHERE round = 'TUS-2024' GROUP BY 1, 2
+  )
+  SELECT p.status_grp, p.sector, p.sex,
+    round(sum(p.weight * CASE WHEN p.status_grp = 'Student (91)' THEN a.lrn_trv ELSE a.work_trv END) / sum(p.weight), 1) AS main_all,
+    round(sum(p.weight * CASE WHEN p.status_grp = 'Student (91)' THEN a.lrn_trv ELSE a.work_trv END)
+          / NULLIF(sum(CASE WHEN (CASE WHEN p.status_grp = 'Student (91)' THEN a.lrn_trv ELSE a.work_trv END) > 0 THEN p.weight ELSE 0 END), 0), 1) AS main_part,
+    round(sum(p.weight * a.any_trv) / sum(p.weight), 1) AS all_travel
+  FROM p JOIN a USING (hhid, person_id)
+  WHERE p.status_grp IS NOT NULL
+  GROUP BY 1, 2, 3
+  ORDER BY 1, 2, 3")
+
+commute_cmp |>
+  knitr::kable(
+    col.names = c("Principal activity status", "Sector", "Sex",
+                  "Main commute (min/person)", "Main commute (min/traveller)",
+                  "All daily travel (min/person)"),
+    caption = "Main commute (640 for students; 181+182 for workers) and total travel, TUS-2024"
+  )
+```
+
+```{r work}
+work <- tus_time_spent(con, by = c("sex", "sector"), activity = "broad", rounds = icatus) |>
+  filter(sex != "transgender", activity %in% c("paid_work", "unpaid_domestic", "unpaid_care"))
+
+work |>
+  transmute(round, sex, sector, activity = broad_labels[activity],
+            `participation (%)` = round(100 * participation, 1),
+            `minutes per participant` = round(minutes_per_participant),
+            `minutes per person` = round(minutes_per_person)) |>
+  arrange(activity, sector, sex, round) |>
+  knitr::kable()
+```
+
+```{r total-work, fig.height = 4}
+work |>
+  group_by(round, sex, sector) |>
+  mutate(total = sum(minutes_per_person)) |>
+  ggplot(aes(sex, minutes_per_person, fill = activity)) +
+  geom_col(width = 0.65) +
+  geom_text(aes(y = total, label = round(total)), vjust = -0.4, size = 3,
+            data = \(d) distinct(d, round, sex, sector, total) |> mutate(activity = NA)) +
+  facet_grid(sector ~ round) +
+  scale_fill_manual(values = broad_colours, labels = broad_labels, na.translate = FALSE) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.1))) +
+  labs(x = NULL, y = "Minutes in a day per person", fill = NULL,
+       title = "Paid and unpaid work: total minutes in a day")
+```
+
+```{r age, fig.height = 4, fig.alt = "Line chart of minutes in a day by age and sex"}
+age <- tus_time_spent(con, by = c("sex", "age_group"), activity = "broad", rounds = icatus) |>
+  filter(sex != "transgender",
+         activity %in% c("paid_work", "unpaid_domestic", "unpaid_care", "learning")) |>
+  mutate(age_group = factor(age_group, c("6-14", "15-29", "30-59", "60+")))
+
+ggplot(age, aes(age_group, minutes_per_person, colour = sex, group = interaction(sex, round),
+                linetype = round)) +
+  geom_line() + geom_point() +
+  facet_wrap(~ activity, labeller = as_labeller(broad_labels), nrow = 1) +
+  scale_colour_manual(values = sex_colours) +
+  labs(x = "Age group", y = "Minutes in a day per person", colour = NULL, linetype = NULL)
+```
+
+```{r marriage-transition, fig.height = 4.6}
+mar <- tus_time_spent(
+  con, by = c("sector", "sex", "marital_status"), activity = "broad",
+  rounds = "TUS-2024", min_age = 20, max_age = 24,
+  where = list(sex = c("female", "male"), marital_status = c("1", "2"))
+) |>
+  filter(activity %in% c("paid_work", "unpaid_domestic", "unpaid_care", "learning")) |>
+  left_join(tus_person_codes("marital_status") |> select(marital_status = code, m_label = label),
+            by = "marital_status") |>
+  mutate(m_label = factor(m_label, c("Never married", "Currently married")))
+
+ggplot(mar, aes(m_label, minutes_per_person, fill = activity)) +
+  geom_col(width = 0.65) +
+  facet_grid(sector ~ sex) +
+  scale_fill_manual(values = broad_colours, labels = broad_labels) +
+  labs(x = NULL, y = "Minutes in a day per person", fill = NULL,
+       title = "Marriage reorganizes time in opposite directions for women and men (ages 20-24, 2024)",
+       subtitle = "Married women aged 20-24 add 4.5-5.3 hours of unpaid work; married men's domestic work barely moves")
+```
+
+```{r education-paradox, fig.height = 4.2}
+edu_w <- DBI::dbGetQuery(con, "
+  WITH p AS (
+    SELECT hhid, person_id, sector, weight,
+      CASE
+        WHEN education = '01' THEN 'Not literate'
+        WHEN education IN ('02', '03', '04') THEN 'Up to middle'
+        WHEN education IN ('05', '06', '07', '08') THEN 'Secondary / HS / Dip.'
+        WHEN education IN ('10', '11', '12') THEN 'Graduate+'
+      END AS edu
+    FROM person
+    WHERE round = 'TUS-2024' AND has_diary AND age BETWEEN 25 AND 59 AND sex = 'female'
+  ),
+  a AS (
+    SELECT hhid, person_id,
+      sum(CASE WHEN activity_broad = 'paid_work' THEN minutes ELSE 0 END) AS paid_work,
+      sum(CASE WHEN activity_broad = 'unpaid_domestic' THEN minutes ELSE 0 END) AS unpaid_domestic,
+      sum(CASE WHEN activity_broad = 'unpaid_care' THEN minutes ELSE 0 END) AS unpaid_care
+    FROM activity WHERE round = 'TUS-2024' GROUP BY 1, 2
+  )
+  SELECT p.sector, p.edu,
+    sum(p.weight * a.paid_work) / sum(p.weight) AS paid_work,
+    sum(p.weight * a.unpaid_domestic) / sum(p.weight) AS unpaid_domestic,
+    sum(p.weight * a.unpaid_care) / sum(p.weight) AS unpaid_care
+  FROM p JOIN a USING (hhid, person_id)
+  WHERE p.edu IS NOT NULL
+  GROUP BY 1, 2") |>
+  pivot_longer(c(paid_work, unpaid_domestic, unpaid_care),
+               names_to = "activity", values_to = "minutes") |>
+  mutate(edu = factor(edu, c("Not literate", "Up to middle", "Secondary / HS / Dip.", "Graduate+")))
+
+ggplot(edu_w, aes(edu, minutes, fill = activity)) +
+  geom_col(width = 0.65) +
+  facet_wrap(~ sector) +
+  scale_fill_manual(values = broad_colours, labels = broad_labels) +
+  labs(x = NULL, y = "Minutes in a day per woman", fill = NULL,
+       title = "Women aged 25-59: paid work is U-shaped with education, unpaid work barely falls (2024)") +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+```
+
+```{r rhythm-data}
+rhythm <- DBI::dbGetQuery(con, "
+  WITH a AS (
+    SELECT sex, weight, activity_broad AS g, minutes,
+      ((CAST(substr(slot_start, 1, 2) AS INT) * 60 + CAST(substr(slot_start, 4, 2) AS INT)) - 240 + 1440) % 1440 AS s,
+      CASE WHEN ((CAST(substr(slot_end, 1, 2) AS INT) * 60 + CAST(substr(slot_end, 4, 2) AS INT))
+                - (CAST(substr(slot_start, 1, 2) AS INT) * 60 + CAST(substr(slot_start, 4, 2) AS INT)) + 1440) % 1440 = 0
+           THEN 1440
+           ELSE ((CAST(substr(slot_end, 1, 2) AS INT) * 60 + CAST(substr(slot_end, 4, 2) AS INT))
+                - (CAST(substr(slot_start, 1, 2) AS INT) * 60 + CAST(substr(slot_start, 4, 2) AS INT)) + 1440) % 1440
+      END AS len
+    FROM activity
+    WHERE round = 'TUS-2024' AND age >= 6 AND sex IN ('female', 'male')
+  ),
+  bins AS (SELECT sex, weight, g, minutes / len AS share, unnest(range(s // 30, (s + len) // 30)) AS bin FROM a),
+  tot AS (SELECT sex, sum(weight) AS w FROM person
+          WHERE round = 'TUS-2024' AND has_diary AND age >= 6 GROUP BY sex)
+  SELECT sex, g, bin, sum(weight * share) / any_value(tot.w) AS share
+  FROM bins JOIN tot USING (sex) GROUP BY ALL")
+```
+
+```{r rhythm, fig.height = 5}
+rhythm |>
+  mutate(hour = 4 + bin / 2, g = factor(g, rev(names(broad_labels)))) |>
+  ggplot(aes(hour, share, fill = g)) +
+  geom_area(position = "stack") +
+  facet_wrap(~ sex, ncol = 1) +
+  scale_fill_manual(values = broad_colours, labels = broad_labels, breaks = names(broad_labels)) +
+  scale_x_continuous(breaks = seq(4, 28, 4), labels = \(h) sprintf("%02d:00", h %% 24), expand = c(0, 0)) +
+  scale_y_continuous(labels = scales::percent, expand = c(0, 0)) +
+  labs(x = NULL, y = "Share of persons", fill = NULL, title = "What people do at each time of day, 2024") +
+  guides(fill = guide_legend(nrow = 3))
+```
+
+```{r state-data}
+state <- tus_time_spent(con, by = c("state_name", "sex"), activity = "broad", rounds = icatus) |>
+  filter(sex %in% c("female", "male"))
+
+state_unpaid <- state |>
+  filter(activity == "unpaid_domestic") |>
+  select(round, state_name, sex, minutes_per_person, n_persons)
+```
+
+```{r state-dumbbell, fig.height = 8}
+women <- state_unpaid |>
+  filter(sex == "female") |>
+  select(round, state_name, minutes_per_person) |>
+  pivot_wider(names_from = round, values_from = minutes_per_person) |>
+  filter(!is.na(`TUS-2024`)) |>
+  mutate(state_name = reorder(state_name, `TUS-2024`))
+
+ggplot(women, aes(y = state_name)) +
+  geom_segment(aes(x = `TUS-2019`, xend = `TUS-2024`, yend = state_name), colour = "grey70") +
+  geom_point(aes(x = `TUS-2019`, colour = "2019")) +
+  geom_point(aes(x = `TUS-2024`, colour = "2024")) +
+  scale_colour_manual(values = c("2019" = "grey55", "2024" = "#d1495b")) +
+  labs(x = "Minutes in a day per woman", y = NULL, colour = NULL,
+       title = "Women's unpaid domestic work by state")
+```
+
+```{r state-ratio}
+state_unpaid |>
+  filter(round == "TUS-2024") |>
+  select(state_name, sex, minutes_per_person) |>
+  pivot_wider(names_from = sex, values_from = minutes_per_person) |>
+  mutate(ratio = female / male) |>
+  arrange(desc(ratio)) |>
+  mutate(across(c(female, male), round), ratio = round(ratio, 1)) |>
+  knitr::kable(caption = "Unpaid domestic work, minutes in a day per person, 2024")
+```
+
+```{r state-map, fig.height = 7}
+norm <- function(x) {
+  x <- gsub("[^a-z]", "", tolower(x))
+  x <- sub("^andamannicobar.*", "andamannicobar", x)
+  sub("^dadra.*", "dnhdd", x)
+}
+states_geo <- tus_boundaries("state")
+
+paid_unpaid <- state |>
+  filter(round == "TUS-2024", activity %in% c("paid_work", "unpaid_domestic")) |>
+  select(state_name, sex, activity, minutes_per_person) |>
+  mutate(key = norm(state_name))
+
+states_geo |>
+  mutate(key = norm(state_name)) |>
+  select(-state_name) |>
+  inner_join(paid_unpaid, by = "key", relationship = "many-to-many") |>
+  ggplot() +
+  geom_sf(aes(fill = minutes_per_person), colour = "white", linewidth = 0.1) +
+  facet_grid(sex ~ activity, labeller = labeller(activity = broad_labels)) +
+  scale_fill_viridis_c(option = "magma", direction = -1) +
+  labs(fill = "Minutes in a day per person", title = "Paid and unpaid domestic work, 2024") +
+  theme_void() + theme(legend.position = "bottom")
+```
+
+```{r district-data}
+district <- tus_time_spent(con, by = c("state_name", "district_name", "sex"),
+                           activity = "broad", rounds = "TUS-2024", se = TRUE) |>
+  filter(sex == "female", activity == "unpaid_domestic")
+summary(district$n_persons)
+district_ok <- filter(district, n_persons >= 300)
+nrow(district_ok)
+```
+
+```{r district-spread, fig.height = 8}
+district_ok |>
+  group_by(state_name) |>
+  filter(n() >= 8) |>
+  ungroup() |>
+  mutate(state_name = reorder(state_name, minutes_per_person, median)) |>
+  ggplot(aes(minutes_per_person, state_name)) +
+  geom_boxplot(outlier.shape = NA, colour = "grey60") +
+  geom_jitter(height = 0.15, size = 0.8, alpha = 0.6, colour = "#d1495b") +
+  labs(x = "Minutes in a day per woman (unpaid domestic work)", y = NULL,
+       title = "Women's unpaid domestic work: districts within states, 2024")
+```
+
+```{r district-extremes}
+district_ok |>
+  arrange(desc(minutes_per_person)) |>
+  slice(c(1:10, (n() - 9):n())) |>
+  transmute(state_name, district_name, minutes = round(minutes_per_person),
+            `SE (cluster)` = round(se, 1),
+            `participation (%)` = round(100 * participation, 1), n_persons) |>
+  knitr::kable(caption = "Ten highest and ten lowest districts (n >= 300 women), 2024")
+```
+
+```{r district-map, fig.height = 8}
+districts_geo <- tus_boundaries("district")
+dmap <- district |>
+  mutate(minutes = ifelse(n_persons >= 300, minutes_per_person, NA),
+         key = paste(norm(state_name), norm(district_name)))
+geo <- districts_geo |>
+  mutate(key = paste(norm(state_name), norm(district_name))) |>
+  left_join(select(dmap, key, minutes), by = "key")
+cat(sum(dmap$key %in% geo$key), "of", nrow(dmap), "TUS districts matched a boundary by name\n")
+
+ggplot(geo) +
+  geom_sf(aes(fill = minutes), colour = NA) +
+  geom_sf(data = states_geo, fill = NA, colour = "white", linewidth = 0.2) +
+  scale_fill_viridis_c(option = "magma", direction = -1, na.value = "grey90") +
+  labs(fill = "Minutes in a day", title = "Women's unpaid domestic work by district, 2024",
+       caption = "Grey: fewer than 300 women in the sample, or no name match") +
+  theme_void() + theme(legend.position = "bottom")
+```
+
+```{r trend, fig.height = 5, fig.alt = "Line charts of paid work, domestic work and care in six states by sex, 1998, 2019 and 2024"}
+six <- c("Haryana", "Madhya Pradesh", "Gujarat", "Odisha", "Tamil Nadu", "Meghalaya")
+trend <- tus_time_spent(con, by = c("state_name", "sex"), activity = "broad") |>
+  filter(state_name %in% six, sex %in% c("female", "male"),
+         activity %in% c("paid_work", "unpaid_domestic", "unpaid_care")) |>
+  mutate(year = as.integer(sub("TUS-", "", round)))
+
+ggplot(trend, aes(year, minutes_per_person, colour = sex)) +
+  geom_line() + geom_point() +
+  facet_grid(activity ~ state_name, scales = "free_y",
+             labeller = labeller(activity = c(paid_work = "Paid work", unpaid_domestic = "Domestic",
+                                              unpaid_care = "Care"))) +
+  scale_colour_manual(values = sex_colours) +
+  scale_x_continuous(breaks = c(1998, 2019, 2024)) +
+  labs(x = NULL, y = "Minutes in a day per person", colour = NULL) +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5))
+```
+
+```{r cleanup, include = FALSE}
+tus_disconnect(con)
+```

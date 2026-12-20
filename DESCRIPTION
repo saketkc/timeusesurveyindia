@@ -1,0 +1,46 @@
+Package: timeusesurveyindia
+Title: Access India's Time Use Survey Microdata
+Version: 0.1.0
+Authors@R:
+    person("Saket", "Choudhary", , "saketc@iitb.ac.in", role = c("aut", "cre"),
+           comment = c(ORCID = "0000-0001-5202-7633"))
+Description: Download, harmonize and query the unit-level data of India's
+    Time Use Surveys (1998 pilot, 2019 and 2024) from the Ministry of
+    Statistics and Programme Implementation ('MoSPI') microdata portal
+    <https://microdata.gov.in>. The activity diaries of all rounds are
+    converted to one 'Parquet' table and queried through 'DuckDB', with
+    weighted estimates of time spent and participation by activity, sex,
+    sector, state and district.
+License: MIT + file LICENSE
+URL: https://timeusesurveyindia.saketlab.org,
+    https://github.com/saketkc/timeusesurveyindia
+BugReports: https://github.com/saketkc/timeusesurveyindia/issues
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Depends: R (>= 4.1.0)
+Imports:
+    cli (>= 3.4.0),
+    DBI,
+    duckdb,
+    stats,
+    tibble,
+    tools,
+    utils
+Suggests:
+    dbplyr,
+    dplyr,
+    ggplot2,
+    knitr,
+    mospiR,
+    nesstarR (>= 0.1.0.9000),
+    readxl,
+    rmarkdown,
+    scales,
+    sf,
+    testthat (>= 3.0.0),
+    tidyr,
+    withr
+VignetteBuilder: knitr
+Additional_repositories: https://saketlab.r-universe.dev
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.2
