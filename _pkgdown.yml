@@ -68,8 +68,8 @@ template:
           "sameAs": "https://orcid.org/0000-0001-5202-7633"
         },
         "url": "https://timeusesurveyindia.saketlab.org",
-        "downloadUrl": "https://github.com/saketkc/timeusesurveyindia",
-        "codeRepository": "https://github.com/saketkc/timeusesurveyindia",
+        "downloadUrl": "https://github.com/saketlab/timeusesurveyindia",
+        "codeRepository": "https://github.com/saketlab/timeusesurveyindia",
         "softwareVersion": "0.1.0",
         "programmingLanguage": "R"
       }
@@ -110,7 +110,7 @@ navbar:
 
     github:
       icon: fab fa-github fa-lg
-      href: https://github.com/saketkc/timeusesurveyindia
+      href: https://github.com/saketlab/timeusesurveyindia
       aria-label: GitHub
 
 articles:

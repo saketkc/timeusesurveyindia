@@ -14,8 +14,8 @@ Download, harmonize and query the unit-level data of India's Time Use Surveys (1
 Useful links:
 \itemize{
   \item \url{https://timeusesurveyindia.saketlab.org}
-  \item \url{https://github.com/saketkc/timeusesurveyindia}
-  \item Report bugs at \url{https://github.com/saketkc/timeusesurveyindia/issues}
+  \item \url{https://github.com/saketlab/timeusesurveyindia}
+  \item Report bugs at \url{https://github.com/saketlab/timeusesurveyindia/issues}
 }
 
 }

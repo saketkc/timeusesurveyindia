@@ -13,8 +13,8 @@ Description: Download, harmonize and query the unit-level data of India's
     sector, state and district.
 License: MIT + file LICENSE
 URL: https://timeusesurveyindia.saketlab.org,
-    https://github.com/saketkc/timeusesurveyindia
-BugReports: https://github.com/saketkc/timeusesurveyindia/issues
+    https://github.com/saketlab/timeusesurveyindia
+BugReports: https://github.com/saketlab/timeusesurveyindia/issues
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Depends: R (>= 4.1.0)

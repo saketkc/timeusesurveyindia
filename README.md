@@ -6,7 +6,7 @@
 
 ```r
 # install.packages("pak")
-pak::pak("saketkc/timeusesurveyindia")
+pak::pak("saketlab/timeusesurveyindia")
 pak::pak(c("saketlab/mospiR", "saketlab/nesstarR"))   # only to download and build the data
 ```
 
